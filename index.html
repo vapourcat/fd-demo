@@ -1,44 +1,376 @@
 <!DOCTYPE html>
-<html lang="zh-Hant"><head><meta charset="utf-8"><title>fd-demo 連線測試</title>
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<script src="https://accounts.google.com/gsi/client" async></script>
-<style>body{font-family:system-ui,sans-serif;max-width:640px;margin:40px auto;padding:0 16px;line-height:1.6}
-button{font-size:16px;padding:8px 16px;margin:4px 0}pre{background:#f4f4f4;padding:8px;white-space:pre-wrap}</style></head>
-<body>
-<h1>雲端硬碟連線測試</h1>
-<p>按下面按鈕用 Google 登入，網頁會從雲端硬碟讀一個測試音檔並拆成左右聲道。</p>
-<button id="go">用 Google 登入並測試</button>
-<button id="play" disabled>播放 10 秒</button>
-<pre id="log">等待登入…</pre>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>全雙工對話語料 Demo</title>
+<meta name="claude:search" content="A listening page for a Mandarin two-speaker podcast conversation corpus. Pick a host, an episode and a session, then play it: a dark player shows the mixed waveform and one timeline lane per speaker with time-aligned subtitle blocks, hatched overlap bands and dashed untranscribed regions, plus per-track waveforms, solo buttons and a transcript table that follows playback. Works like an audio captioning demo or a multitrack subtitle viewer.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&family=Noto+Sans+TC:wght@400;500;700&family=IBM+Plex+Mono&display=swap" rel="stylesheet">
+<style>
+/* VOICE lab demo for a speech corpus, modelled on the Qwen-Audio-3.1-Captioner listening page (user's request)
+   IDEA an interactive listening page: library of cases left, one case card right with a dark multitrack player
+   PICTURE the dark player: mixed waveform, one lane per speaker with subtitle blocks, hatched overlap bands
+   COLOUR paper #faf9fc, ink #211e31, violet #7045da accents; speaker A lilac #cebbfb, speaker B mint #a4dfd5
+   TYPE Inter + Noto Sans TC, IBM Plex Mono for times
+   LAYOUT laptop: stats line, then library column + case card; phone: horizontal library strip, card */
+:root{color-scheme:light dark;--paper:light-dark(#faf9fc,#14121c);--ink:light-dark(#211e31,#ece8f4);--dim:light-dark(#686479,#a49fb3);--line:light-dark(#e4e0ec,#2f2a3b);--card:light-dark(#fff,#1c1927);--soft:light-dark(#fbf9fd,#211d2d);--hov:light-dark(#f2eff7,#262133);--sel:light-dark(#eeebf8,#2c2640);--violet:light-dark(#7045da,#b49bff);--a:#cebbfb;--b:#a4dfd5;--u:#b1ceef;--sans:"Inter","Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,sans-serif;--mono:"IBM Plex Mono",ui-monospace,Consolas,monospace}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-behavior:smooth;scroll-padding-top:20px}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.55 var(--sans);-webkit-font-smoothing:antialiased;overflow-x:clip}
+button,input,select,summary{font:inherit;color:inherit}
+button{cursor:pointer;border:0;background:none}
+button:disabled{cursor:wait;opacity:.6}
+button:focus-visible,a:focus-visible,summary:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #9679f6;outline-offset:3px}
+h1,h2,h3,h4,h5,p,figure{margin:0}
+a{color:inherit}
+.wrap{width:min(1280px,calc(100% - 64px));margin:auto}
+.mast{background:var(--card);border-bottom:1px solid var(--line)}
+.mast .wrap{display:flex;align-items:center;justify-content:space-between;gap:20px;height:64px}
+.brand{text-decoration:none;font-size:16px;font-weight:800;letter-spacing:-.03em}
+nav{display:flex;gap:24px;font-size:14px;font-weight:600;color:var(--dim)}
+nav a{text-decoration:none}
+nav a:hover{color:var(--violet)}
+.stats{display:flex;flex-wrap:wrap;gap:4px 18px;font-size:13px;color:var(--dim)}
+.stats div{display:flex;align-items:baseline;gap:4px}
+.stats b{font-size:15px;font-weight:700;color:var(--ink);font-variant-numeric:tabular-nums}
+.stats small{font-size:13px}
+.art-info{position:absolute;bottom:16px;left:24px;right:20px;display:flex;justify-content:space-between;gap:10px;font:13px var(--mono);color:#d7c9eb}
+.section-head{display:flex;gap:20px;align-items:center;justify-content:space-between;margin:16px 0 12px}
+.section-head h2{font-size:clamp(26px,2.6vw,34px);letter-spacing:-.04em;line-height:1.2}
+.section-head p{color:var(--dim);font-size:14px;margin-top:4px}
+.count{font:13px var(--mono);color:var(--dim);white-space:nowrap}
+.workspace{display:grid;grid-template-columns:minmax(240px,.8fr) minmax(0,2.15fr);gap:18px;align-items:start}
+.library{display:grid;gap:10px;position:sticky;top:12px}
+.seg2{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.seg2 button{border:1px solid var(--line);border-radius:12px;padding:8px 10px;text-align:left;min-height:44px;background:var(--card)}
+.seg2 button small{display:block;font-size:13px;color:var(--dim)}
+.seg2 button[aria-pressed=true]{background:var(--sel);border-color:var(--violet)}
+#q{width:100%;font-size:16px;padding:9px 12px;border:1px solid var(--line);border-radius:10px;background:var(--card)}
+.chk{display:flex;gap:8px;align-items:center;font-size:13px;color:var(--dim)}
+.cases{display:flex;flex-direction:column;gap:4px;max-height:min(62vh,640px);overflow:auto;padding-right:2px}
+.case-btn{flex:none;width:100%;display:flex;align-items:center;gap:12px;padding:9px 10px;border:1px solid transparent;border-radius:13px;text-align:left;position:relative;min-height:56px}
+.case-btn:hover{background:var(--hov)}
+.case-btn[aria-pressed=true]{background:var(--sel);border-color:light-dark(#d9cee9,#3d3452)}
+.tile{width:46px;height:46px;flex:none;display:grid;place-items:center;border-radius:11px;background:#211b34;color:#cebbfb;font:600 13px/1.1 var(--mono);text-align:center}
+.tile small{display:block;font-size:13px;color:#a4dfd5;font-weight:400}
+.case-text b{display:block;font-size:14px;font-weight:600;line-height:1.4;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.case-text small{display:block;font-size:13px;color:var(--dim);margin-top:2px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:18px;box-shadow:0 7px 24px #20142c08;overflow:hidden}
+.panel-head{padding:22px 24px 14px}
+.panel-meta{display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:13px;font-weight:600;color:var(--violet)}
+.panel-meta i{width:3px;height:3px;background:#a79ab7;border-radius:50%}
+.panel-head h3{font-size:clamp(22px,2.3vw,30px);letter-spacing:-.035em;line-height:1.25;margin:4px 0 6px;text-wrap:balance}
+.panel-head p{color:var(--dim);font-size:14px;line-height:1.7}
+.source-label a{color:var(--violet);font-weight:600}
+.pills{display:flex;gap:6px;overflow-x:auto;padding:10px 0 2px;scrollbar-width:thin}
+.pill{flex:none;border:1px solid var(--line);border-radius:20px;padding:6px 12px;font-size:13px;min-height:40px;white-space:nowrap;background:var(--card)}
+.pill time{font-family:var(--mono)}
+.pill.na{opacity:.55}
+.pill[aria-pressed=true]{background:var(--violet);color:#fff;border-color:var(--violet)}
+.globals{margin:4px 24px 14px;display:grid;grid-template-columns:repeat(auto-fit,minmax(10em,1fr));gap:8px}
+.gf{border:1px solid var(--line);border-radius:10px;padding:8px 12px;background:var(--soft)}
+.gf small{display:block;font-size:13px;color:var(--dim)}
+.gf b{font-size:17px;font-weight:700;font-variant-numeric:tabular-nums}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px;vertical-align:1px}
+.player{margin:0 24px;padding:16px 18px 14px;border-radius:12px;background:#211b34;color:#fff}
+.player-controls{display:flex;flex-wrap:wrap;align-items:center;gap:10px 12px}
+.play{height:44px;width:44px;display:grid;place-items:center;border-radius:50%;background:#cdb5ff;color:#231934;font-size:16px}
+.play:hover{background:#e0d0ff}
+.transport-label{font-size:14px;font-weight:600}
+.clock{margin-left:auto;color:#d7cbe8;font:13px var(--mono);font-variant-numeric:tabular-nums;white-space:nowrap}
+.tbtn{background:#393047;color:#faf6ff;border-radius:6px;padding:0 10px;font:13px var(--mono);min-width:44px;min-height:36px}
+.tbtn:hover{background:#4a3f5c}
+.timeline-scroll{max-width:100%;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:thin;scrollbar-color:#6b5f80 transparent}
+.timeline{--gutter:124px;margin-top:16px}
+.trow{display:grid;grid-template-columns:var(--gutter) minmax(0,1fr);align-items:center;margin:6px 0}
+.tname{font-size:14px;color:#e6def2;line-height:1.3;padding-right:10px;font-weight:600}
+.tname small{display:block;font:12px var(--mono);color:#a99fbd;font-weight:400;margin-top:2px}
+.wave-area{height:56px;position:relative}
+.wave-area canvas,.wave-area input{position:absolute;inset:0;width:100%;height:100%}
+.wave-area input{opacity:0;cursor:pointer;margin:0}
+.wave-area:focus-within{outline:2px solid #c5a3ff;border-radius:4px}
+.ruler{position:relative;height:18px;color:#bfb4ce;font:12px var(--mono)}
+.ruler span{position:absolute;transform:translateX(-50%);white-space:nowrap}
+.ruler span:first-child{transform:none}
+.sec-label{margin:16px 0 6px;font-size:13px;color:#bdb3cf}
+.sec-label b{color:#fff;font-weight:600;margin-right:6px}
+.lane{margin:0 0 10px;padding:8px 0;border-radius:8px;background:#2a2340;border-left:4px solid var(--k);transition:opacity .15s}
+.lane .tname{padding-left:12px}
+.lane.off{opacity:.35}
+.lane-body{display:grid;gap:4px;padding-right:10px}
+.lane-wave{height:34px;position:relative}
+.lane-wave canvas{position:absolute;inset:0;width:100%;height:100%}
+.plot{height:26px;position:relative;isolation:isolate;border-radius:4px;background:repeating-linear-gradient(90deg,#4a4258 0 1px,transparent 1px 10%),#211b34}
+.plot.thin{height:16px}
+.plot:after,.lane-wave:after{content:"";pointer-events:none;position:absolute;z-index:3;left:clamp(0px,var(--pos,0%),calc(100% - 1px));top:-1px;bottom:-1px;border-left:1px solid #fff;box-shadow:0 0 2px #231e30}
+.sg{position:absolute;top:2px;bottom:2px;min-width:2px;overflow:hidden;white-space:nowrap;border-radius:4px;padding:0 6px;font-size:12px;font-weight:600;line-height:22px;text-align:left;background:var(--k);color:#231934}
+.sg:hover,.sg[aria-pressed=true]{z-index:2;box-shadow:inset 0 0 0 2px #fff}
+.sg.on{box-shadow:0 0 0 2px #fff;z-index:2}
+.sg.ux{background:none;border:1px dashed var(--u);color:var(--u)}
+.band{position:absolute;z-index:1;top:0;bottom:0;pointer-events:none;background:repeating-linear-gradient(130deg,transparent 0 5px,#ffffff2e 5px 7px)}
+.ovr{position:absolute;top:2px;bottom:2px;border-radius:3px;background:repeating-linear-gradient(130deg,#f0b7c6 0 4px,#c98aa0 4px 7px)}
+.modes{display:flex;gap:4px;background:#2d2540;border-radius:8px;padding:3px}
+.modes button{border-radius:6px;padding:0 12px;font-size:13px;color:#d8cfe6;min-height:36px}
+.modes button[aria-pressed=true]{background:#cdb5ff;color:#231934;font-weight:600}
+.legend-line{margin-top:6px;font-size:12px;color:#a99fbd;line-height:1.7}
+.player-error{color:#ffd2c8;font-size:13px;margin-top:6px}
+.player-error:empty{display:none}
+.chip{border-radius:4px;padding:1px 7px;background:#ffffffa0;font-weight:600}
+.ref-note{margin:14px 24px;border-left:2px solid #c4b4e3;padding:4px 0 4px 12px;color:var(--dim);font-size:13px;line-height:1.75}
+.ref-note strong{color:var(--ink);margin-right:6px}
+.tx{margin:18px 24px 24px;border:1px solid var(--line);border-radius:12px;background:var(--card);overflow:hidden}
+.tx-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 16px;background:var(--soft);border-bottom:1px solid var(--line)}
+.tx-head h4{font-size:16px}
+.tx-head h4 small{font-weight:400;color:var(--dim);font-size:13px;margin-left:8px}
+.tx-head label{font-size:13px;color:var(--dim);display:flex;align-items:center;gap:6px;cursor:pointer}
+.tx-cols,.result{display:grid;grid-template-columns:112px 96px minmax(0,1fr) 150px;gap:14px;align-items:start}
+.tx-cols{padding:8px 16px;font-size:12px;font-weight:600;color:var(--dim);border-bottom:1px solid var(--line);background:var(--card)}
+.results{max-height:460px;overflow:auto}
+.result{width:100%;padding:11px 16px;border-bottom:1px solid var(--line);text-align:left;font-size:15px;line-height:1.65}
+.result:hover{background:light-dark(#f7f4fb,#2a2537)}
+.result time{font:12.5px/1.9 var(--mono);color:var(--dim);white-space:nowrap}
+.result .who{justify-self:start;font-size:13px;font-weight:600;line-height:1.5;padding:2px 8px;border-radius:5px;background:var(--k);color:#231934;white-space:nowrap}
+.result .rt{overflow-wrap:anywhere}
+.result .tags{display:flex;flex-wrap:wrap;gap:4px;padding-top:2px}
+.result .tags .chip{font-size:12px;font-weight:500;padding:1px 7px;background:light-dark(#eeeaf3,#3a3348);color:var(--ink);white-space:nowrap}
+.result.on{background:color-mix(in srgb,var(--k) 30%,var(--card));box-shadow:inset 4px 0 0 var(--k)}
+.result.ux .rt{color:var(--dim);font-style:italic}
+.footer{background:#201a2f;color:#e3ddee}
+.gate{max-width:560px;margin:72px auto;padding:32px;border:1px solid var(--line);border-radius:16px;background:var(--card);text-align:center;line-height:1.7}.gate button{font:inherit;font-size:16px;padding:10px 22px;border-radius:999px;border:1px solid var(--line);cursor:pointer;margin-top:12px}.gate .gerr{color:#c0392b;min-height:1.5em}
+.footer .wrap{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px 20px;padding:18px 0;font-size:13px}
+.footer p{color:#c2b8d1}
+@media(max-width:1000px){.wrap{width:calc(100% - 40px)}.workspace{grid-template-columns:minmax(200px,.75fr) minmax(0,1.95fr)}.panel-head{padding:18px 16px 12px}.player,.tx{margin-inline:16px}.globals{margin-inline:16px}}
+@media(max-width:760px){.wrap{width:calc(100% - 32px)}.workspace{grid-template-columns:minmax(0,1fr)}.library{position:static}.cases{display:flex;overflow-x:auto;max-height:none;gap:6px;scroll-snap-type:x proximity;padding-bottom:4px}.case-btn{width:230px;flex:none;scroll-snap-align:start;border:1px solid var(--line);background:var(--card)}.section-head{flex-wrap:wrap}.timeline{--gutter:84px}.tx-cols{display:none}.result{grid-template-columns:max-content max-content;gap:4px 10px}.result .rt,.result .tags{grid-column:1/-1}nav a+a{display:none}}
+@media(max-width:420px){.wrap{width:calc(100% - 24px)}.player{margin-inline:8px;padding-inline:10px}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+</style>
+</head>
+<body id="top">
+<header class="mast"><div class="wrap"><a class="brand" href="#top">台灣全雙工對話語料</a><nav></nav></div></header>
+<main class="wrap">
+<div class="gate" id="gate" hidden><h2>請先登入</h2><p>這個 demo 的音檔與逐字稿放在受限的雲端硬碟，只開放給受邀的 Google 帳號。</p><button type="button" id="login">用 Google 登入</button><p class="gerr" id="gerr" role="status"></p></div>
+<section id="listen" aria-label="逐段試聽">
+  <div class="section-head"><div class="stats" id="stats"></div><span class="count" id="counter"></span></div>
+  <div class="workspace">
+    <aside class="library" aria-label="選擇集數">
+      <div class="seg2" id="per"></div>
+      <input id="q" type="search" placeholder="搜尋標題或集數" aria-label="搜尋集數">
+      <label class="chk"><input type="checkbox" id="onlya"> 只列有音檔的集數</label>
+      <div class="cases" id="cases" role="group" aria-label="集數"></div>
+    </aside>
+    <article class="card" aria-label="目前的 session">
+      <div class="panel-head">
+        <div class="panel-meta" id="pmeta"></div>
+        <h3 id="caseTitle">載入中…</h3>
+        <p id="guide"></p>
+        <p class="source-label"><a id="yt" href="#" target="_blank" rel="noopener">在 YouTube 原影片開啟</a></p>
+        <div class="pills" id="pills" role="group" aria-label="Session"></div>
+      </div>
+      <section class="globals" id="globals" aria-label="這段 session 的整體資訊"></section>
+      <div class="player">
+        <div class="player-controls">
+          <button id="play" class="play" type="button" aria-label="播放" disabled>▶</button>
+          <span class="transport-label" id="transport">播放這段 session</span>
+          <span class="clock" id="clock">0:00.0 / 0:00</span>
+          <div class="modes" role="group" aria-label="試聽哪一軌"><button type="button" data-m="2" aria-pressed="true">兩軌</button><button type="button" data-m="0" aria-pressed="false" id="modeA">只聽 A</button><button type="button" data-m="1" aria-pressed="false" id="modeB">只聽 B</button></div>
+          <button id="speed" class="tbtn" type="button" aria-label="切換播放速度">1×</button>
+          <button id="zoom" class="tbtn" type="button" aria-label="切換時間軸縮放">縮放 1×</button>
+        </div>
+        <div class="timeline-scroll" id="tscroll"><div class="timeline" id="timeline">
+          <div class="trow"><span class="tname">混音<small>原始單聲道</small></span><div class="wave-area"><canvas id="wave" aria-hidden="true"></canvas><input id="scrub" type="range" min="0" max="1000" step="1" value="0" aria-label="播放進度，拖動或用方向鍵跳轉"></div></div>
+          <div class="trow"><span></span><div class="ruler" id="ruler"></div></div>
+          <p class="sec-label" id="laneCap"></p>
+          <div id="tracks"></div>
+        </div></div>
+        <p class="legend-line" id="about">斜線＝兩人同時說話；虛線框＝這一軌有聲音但沒有逐字稿。A 軌是左聲道、B 軌是右聲道。點色塊或逐字稿可跳到那一句；空白鍵播放／暫停，← → 前後 5 秒。</p>
+        <p class="player-error" id="err" role="status"></p>
+      </div>
+      <section class="tx" aria-labelledby="txTitle">
+        <div class="tx-head"><h4 id="txTitle">逐字稿<small id="txCount"></small></h4><label><input type="checkbox" id="follow" checked> 跟隨播放</label></div>
+        <div class="tx-cols" aria-hidden="true"><span>起止時間</span><span>說話人</span><span>轉寫文字</span><span>標籤</span></div>
+        <div class="results" id="results"></div>
+      </section>
+    </article>
+  </div>
+</section>
+</main>
+<footer class="footer"><div class="wrap"><p id="foot">資料來自 YouTube 公開 Podcast；逐字稿為多引擎 ASR 投票結果。</p><a href="#top">回到頁首</a></div></footer>
+<noscript><p style="padding:16px">請啟用 JavaScript 以播放與檢視逐字稿。</p></noscript>
+<script>window.FD_DRIVE={"client": "910222727005-0knh90emuhcp5osdso705pg2e5hfbdgc.apps.googleusercontent.com", "index": "16yIIRvmF2wsB9RpmEE8U449jpNRXR_hN"};</script>
 <script>
-const CLIENT_ID = "910222727005-0knh90emuhcp5osdso705pg2e5hfbdgc.apps.googleusercontent.com";
-const FILE_ID = "1X7P6Ey73cK6UfQMYghulvvC2fEjf3v1d";
-const log = m => document.getElementById("log").textContent += "\n" + m;
-let buf, ctx;
-document.getElementById("go").onclick = () => {
-  const tc = google.accounts.oauth2.initTokenClient({
-    client_id: CLIENT_ID,
-    scope: "https://www.googleapis.com/auth/drive.readonly",
-    callback: async r => {
-      if (r.error) { log("登入失敗：" + r.error); return; }
-      log("✅ 登入成功");
-      try {
-        const t0 = performance.now();
-        const res = await fetch(`https://www.googleapis.com/drive/v3/files/${FILE_ID}?alt=media`,
-                                { headers: { Authorization: "Bearer " + r.access_token } });
-        if (!res.ok) { log("❌ 讀檔失敗 HTTP " + res.status + "：" + (await res.text()).slice(0, 300)); return; }
-        const ab = await res.arrayBuffer();
-        log(`✅ 讀到音檔 ${(ab.byteLength/1e6).toFixed(2)} MB，${((performance.now()-t0)/1000).toFixed(1)} 秒`);
-        ctx = new AudioContext();
-        buf = await ctx.decodeAudioData(ab);
-        log(`✅ 解碼成功：${buf.numberOfChannels} 聲道，${buf.duration.toFixed(1)} 秒`);
-        document.getElementById("play").disabled = false;
-      } catch (e) { log("❌ 錯誤：" + e); }
-    }
-  });
-  tc.requestAccessToken();
-};
-document.getElementById("play").onclick = () => {
-  const s = ctx.createBufferSource(); s.buffer = buf; s.connect(ctx.destination); s.start(0, 0, 10);
-};
-</script></body></html>
+{
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const fmt=(t,d)=>{t=Math.max(0,t||0);const m=Math.floor(t/60),s=t-m*60;return m+":"+(d?s.toFixed(1).padStart(4,"0"):String(Math.floor(s)).padStart(2,"0"))};
+const KC=["var(--a)","var(--b)"],HEX=["#cebbfb","#a4dfd5"],SP=[1,1.25,1.5,.75],ZM=[1,2,4];
+let D=null,P=0,E=0,cur=null,S=null,SI=0,EPD={},buf=null,peaks=null,ctx=null,src=null,gains=null,startAt=0,offset=0,playing=false,rate=1,zoom=1,mode=2,raf=0,tok=0,ovs=[],rows=[],selected=-1,lastAct="";
+
+function now(){return playing?Math.min(S.duration,offset+(ctx.currentTime-startAt)*rate):offset}
+function overlaps(a,b){const r=[];for(const x of a)for(const y of b){const s=Math.max(x[0],y[0]),e=Math.min(x[1],y[1]);if(e>s)r.push([s,e])}return r.sort((x,y)=>x[0]-y[0])}
+function epList(){const q=$("q").value.trim().toLowerCase(),oa=$("onlya").checked;return D.personas[P].episodes.map((e,i)=>[e,i]).filter(([e])=>(!oa||e.n_audio)&&(!q||(e.title+" "+e.slug).toLowerCase().includes(q)))}
+function short(slug){const m=String(slug).match(/EP\s*(\d+)/i);return m?"EP<br>"+m[1]:esc(String(slug).slice(0,4))}
+
+function renderLib(){
+  $("per").innerHTML=D.personas.map((p,i)=>`<button type="button" aria-pressed="${i===P}" data-p="${i}">${esc(p.name)}<small>${esc(p.channel)} · ${p.episodes.length} 集</small></button>`).join("");
+  const eps=epList();
+  $("cases").innerHTML=eps.map(([e,i])=>{const pct=e.minutes?Math.round(e.overlap_min/e.minutes*100):0;return `<button type="button" class="case-btn" aria-pressed="${i===E}" data-e="${i}"><span class="tile">${short(e.slug)}</span><span class="case-text"><b>${esc(e.title)}</b><small>${esc(e.split)} · ${e.n_sessions} 段 · ${e.minutes} 分 · 重疊 ${pct}%${e.n_audio<e.n_sessions?` · 音檔 ${e.n_audio}`:""}</small></span></button>`}).join("")||'<p class="chk">沒有符合的集數</p>';
+  const all=D.personas[P].episodes;$("counter").textContent=`第 ${E+1}／${all.length} 集 · 列出 ${eps.length}`;
+}
+$("per").onclick=e=>{const b=e.target.closest("button");if(!b)return;P=+b.dataset.p;E=Math.max(0,D.personas[P].episodes.findIndex(x=>x.n_audio));openEp()};
+$("cases").onclick=e=>{const b=e.target.closest("button");if(!b)return;E=+b.dataset.e;openEp()};
+$("q").oninput=renderLib;$("onlya").onchange=renderLib;
+$("pills").onclick=e=>{const b=e.target.closest("button");if(b)pickSession(+b.dataset.s)};
+
+const SH={};
+// Drive mode: window.FD_DRIVE={client:"<OAuth web client id>",index:"<Drive file id of index.json>"} (set by drive_publish.py).
+// Files are read with the viewer's own token, so only accounts the Drive folder is shared with can load anything.
+const DRIVE=window.FD_DRIVE||null;let TOKEN=null,TC=null,TW=null;
+function askToken(prompt){return new Promise((res,rej)=>{TW={res,rej};TC.requestAccessToken({prompt})})}
+async function getRes(path,id){
+  if(!DRIVE){const r=await fetch(path);if(!r.ok)throw new Error("HTTP "+r.status);return r}
+  if(!id)throw new Error("找不到檔案 "+path);
+  for(let a=0;;a++){const r=await fetch("https://www.googleapis.com/drive/v3/files/"+id+"?alt=media",{headers:{Authorization:"Bearer "+TOKEN}});
+    if(r.status===401&&a===0){await askToken("");continue}
+    if(r.status===404)throw new Error("NOACCESS");
+    if(r.status===403){const t=await r.text();throw new Error(/rate ?limit|quota/i.test(t)?"雲端硬碟暫時限流，請稍後再試":"NOACCESS")}
+    if(!r.ok)throw new Error("HTTP "+r.status);return r}}
+async function loadEp(src){if(!EPD[src]){const k=D.ep_shard&&D.ep_shard[src];
+  if(k!==undefined){if(!SH[k])SH[k]=getRes("eshards/"+k+".json",D.shard_ids&&D.shard_ids[k]).then(r=>r.json());try{Object.assign(EPD,await SH[k])}catch(e){delete SH[k];throw e}}
+  else{const r=await fetch("episodes/"+src+".json");if(!r.ok)throw new Error(r.status);EPD[src]=await r.json()}}
+  if(!EPD[src])throw new Error("missing "+src);return EPD[src]}
+async function openEp(){
+  const ep=D.personas[P].episodes[E];stop();renderLib();$("caseTitle").textContent="載入集數資料…";
+  try{cur=await loadEp(ep.source)}catch(err){$("caseTitle").textContent="集數資料載入失敗："+err.message;return}
+  pickSession(Math.max(0,cur.sessions.findIndex(x=>x.audio)));
+}
+
+async function pickSession(i){
+  stop();offset=0;selected=-1;lastAct="";
+  const ep=D.personas[P].episodes[E];SI=i;S=cur.sessions[i];const [A,B]=S.tracks;
+  $("pmeta").innerHTML=`<span>${esc(D.personas[P].name)}</span><i></i><span>${esc(ep.slug)}</span><i></i><span>${esc(ep.split)}</span>`;
+  $("caseTitle").textContent=ep.title;
+  $("guide").textContent=`Session ${i+1}／${cur.sessions.length} · 從原片 ${fmt(S.episode_start)} 開始 · 長 ${fmt(S.duration)} · A＝${A.who}、B＝${B.who}`;
+  $("yt").href=ep.url+(ep.url.includes("?")?"&":"?")+"t="+Math.max(0,Math.floor(S.episode_start)-1);
+  $("yt").textContent=`在 YouTube 原影片開啟（${fmt(S.episode_start)} 起）↗`;
+  $("pills").innerHTML=cur.sessions.map((x,k)=>`<button type="button" class="pill${x.audio?"":" na"}" aria-pressed="${k===i}" data-s="${k}">#${k+1} <time>${fmt(x.episode_start)}</time>${x.audio?"":" · 無音檔"}</button>`).join("");
+  const pp=$("pills").children[i];if(pp)$("pills").scrollLeft=pp.offsetLeft-$("pills").offsetLeft-40;
+  ovs=overlaps(A.segments,B.segments);
+  const talk=S.tracks.map(t=>t.segments.reduce((a,s)=>a+s[1]-s[0],0));
+  $("globals").innerHTML=S.tracks.map((t,k)=>`<div class="gf"><small><span class="dot" style="background:${HEX[k]}"></span>${k?"B":"A"} 軌</small><b>${esc(t.who)}</b><small>${t.segments.length} 句 · 說話 ${Math.round(talk[k])} 秒${(t.untx||[]).length?` · 未轉錄 ${t.untx.length} 處`:""}</small></div>`).join("")+`<div class="gf"><small>重疊</small><b>${S.overlap_sec} 秒</b><small>佔本段 ${Math.round(S.overlap_sec/S.duration*100)}% · ${ovs.length} 處</small></div>`;
+  rows=[];S.tracks.forEach((t,k)=>{t.segments.forEach(s=>rows.push({s:s[0],e:s[1],t:s[2],ov:!!s[3],tg:s[4]||[],k}));(t.untx||[]).forEach(u=>rows.push({s:u[0],e:u[1],t:null,ov:false,tg:[],k}))});
+  rows.sort((x,y)=>x.s-y.s||x.k-y.k);
+  $("txCount").textContent=`${rows.length} 句`;
+  $("results").innerHTML=rows.map((r,j)=>`<button type="button" class="result${r.t===null?" ux":""}" data-j="${j}" style="--k:${KC[r.k]}"><time>${fmt(r.s,1)}–${fmt(r.e,1)}</time><span class="who">${r.k?"B":"A"} · ${esc(S.tracks[r.k].who)}</span><span class="rt">${r.t===null?"（有聲音但沒有逐字稿）":esc(r.t||"（無文字）")}</span><span class="tags">${(r.ov?["重疊"]:[]).concat(r.tg||[]).map(x=>`<span class="chip">${esc(x)}</span>`).join("")}</span></button>`).join("");
+  buildTracks();renderLib();
+  buf=null;peaks=null;$("play").disabled=true;$("err").textContent="";drawAll();
+  if(!S.audio){$("err").textContent="這段 session 的音檔還沒上傳，先顯示時間軸和逐字稿。";return}
+  const my=++tok;$("transport").textContent="載入音訊…";
+  try{
+    const r=await getRes(D.audio_base+S.id+".mp3",S.fid);
+    const total=+r.headers.get("content-length")||0,rd=r.body.getReader(),parts=[];let got=0;
+    for(;;){const {done,value}=await rd.read();if(done)break;parts.push(value);got+=value.length;if(my===tok)$("transport").textContent=`載入音訊… ${(got/1024).toFixed(0)}${total?" / "+(total/1024).toFixed(0):""} KB`}
+    ctx=ctx||new (window.AudioContext||window.webkitAudioContext)();
+    const b=await ctx.decodeAudioData(await new Blob(parts).arrayBuffer());if(my!==tok)return;
+    buf=b;peaks=[0,1].map(c=>{const d=b.getChannelData(Math.min(c,b.numberOfChannels-1)),n=Math.ceil(b.duration*50),st=Math.floor(b.sampleRate/50),o=new Float32Array(n);for(let k=0;k<n;k++){let m=0;for(let j=k*st,e=Math.min(d.length,j+st);j<e;j++){const v=Math.abs(d[j]);if(v>m)m=v}o[k]=m}return o});
+    $("play").disabled=false;$("transport").textContent="播放這段 session";drawAll();
+  }catch(err){if(my===tok){$("transport").textContent="無法播放";$("err").textContent="音訊載入失敗："+err.message}}
+}
+
+function buildTracks(){
+  const pc=x=>(x/S.duration*100).toFixed(3)+"%",bands=ovs.map(o=>`<i class="band" style="left:${pc(o[0])};width:${pc(o[1]-o[0])}"></i>`).join("");
+  $("tracks").innerHTML=S.tracks.map((t,k)=>`<div class="trow lane" data-k="${k}" style="--k:${KC[k]}"><span class="tname"><span class="dot" style="background:${HEX[k]}"></span>${esc(t.who)}<small>${k?"B 軌 · 右聲道":"A 軌 · 左聲道"}</small><small>${t.segments.length} 句</small></span><div class="lane-body"><div class="lane-wave"><canvas data-k="${k}" aria-hidden="true"></canvas></div><div class="plot">${bands}${rows.map((r,j)=>r.k!==k?"":`<button type="button" class="sg${r.t===null?" ux":""}" data-j="${j}" style="left:${pc(r.s)};width:${pc(r.e-r.s)}" title="${fmt(r.s,1)}–${fmt(r.e,1)} ${esc(t.who)}：${esc(r.t??"未轉錄")}" aria-label="${fmt(r.s,1)} ${esc(t.who)}：${esc(r.t??"未轉錄")}"></button>`).join("")}</div></div></div>`).join("")
+   +`<div class="trow"><span class="tname">重疊<small>${ovs.length} 處</small></span><div class="plot thin">${ovs.map(o=>`<i class="ovr" style="left:${pc(o[0])};width:${pc(o[1]-o[0])}"></i>`).join("")}</div></div>`;
+  $("laneCap").innerHTML=`<b>分離後的兩軌</b>${esc(D.sep_label)}`;
+  setZoom(zoom);
+}
+function setZoom(z){zoom=z;$("zoom").textContent="縮放 "+z+"×";$("timeline").style.minWidth=z===1?"0":`calc(var(--gutter) + ${Math.round(S.duration*14*z)}px)`;drawAll()}
+
+function start(){
+  if(!buf)return;if(ctx.state==="suspended")ctx.resume();
+  src=ctx.createBufferSource();src.buffer=buf;src.playbackRate.value=rate;
+  const sp=ctx.createChannelSplitter(2),mg=ctx.createChannelMerger(2);gains=[ctx.createGain(),ctx.createGain()];
+  src.connect(sp);sp.connect(gains[0],0);sp.connect(gains[1],buf.numberOfChannels>1?1:0);
+  if(mode===2){gains[0].connect(mg,0,0);gains[1].connect(mg,0,1)}else{gains[mode].connect(mg,0,0);gains[mode].connect(mg,0,1)}
+  gains.forEach((g,i)=>g.gain.value=mode===2||mode===i?1:0);mg.connect(ctx.destination);
+  if(offset>=S.duration-.05)offset=0;
+  src.start(0,offset);startAt=ctx.currentTime;playing=true;
+  src.onended=()=>{if(playing&&now()>=S.duration-.05){offset=S.duration;playing=false;src=null;ui()}};
+  ui();loop();
+}
+function stop(){if(playing){offset=now();playing=false;try{src.stop()}catch(e){}src=null}cancelAnimationFrame(raf);ui()}
+function seek(t){if(!S)return;const was=playing;stop();offset=Math.max(0,Math.min(S.duration,t));if(was)start();else drawAll()}
+function ui(){$("play").textContent=playing?"❚❚":"▶";$("play").setAttribute("aria-label",playing?"暫停":"播放");tick()}
+function loop(){tick();if(playing)raf=requestAnimationFrame(loop)}
+$("play").onclick=()=>playing?stop():start();
+$("speed").onclick=()=>{const was=playing;stop();rate=SP[(SP.indexOf(rate)+1)%SP.length];$("speed").textContent=rate+"×";if(was)start()};
+$("zoom").onclick=()=>S&&setZoom(ZM[(ZM.indexOf(zoom)+1)%ZM.length]);
+document.querySelector(".modes").onclick=e=>{const b=e.target.closest("button");if(!b)return;const was=playing;stop();mode=+b.dataset.m;for(const x of document.querySelectorAll(".modes button"))x.setAttribute("aria-pressed",x===b);for(const r of document.querySelectorAll(".lane"))r.classList.toggle("off",mode!==2&&+r.dataset.k!==mode);if(was)start()};
+$("scrub").oninput=e=>S&&seek(e.target.value/1000*S.duration);
+$("tracks").onclick=e=>{const b=e.target.closest(".sg");if(b){selected=+b.dataset.j;seek(rows[selected].s)}};
+$("results").onclick=e=>{const b=e.target.closest(".result");if(b){selected=+b.dataset.j;seek(rows[selected].s)}};
+document.addEventListener("keydown",e=>{if(!S||e.target.closest("input,textarea,select"))return;if(e.code==="Space"&&!e.target.closest("button")){e.preventDefault();playing?stop():start()}else if(e.key==="ArrowLeft")seek(now()-5);else if(e.key==="ArrowRight")seek(now()+5)});
+
+function size(cv){const r=cv.getBoundingClientRect(),dp=devicePixelRatio||1;if(cv.width!==Math.round(r.width*dp)||cv.height!==Math.round(r.height*dp)){cv.width=Math.round(r.width*dp);cv.height=Math.round(r.height*dp)}const g=cv.getContext("2d");g.setTransform(dp,0,0,dp,0,0);return[g,r.width,r.height]}
+function wave(cv,chs,cols){
+  const [g,W,H]=size(cv);g.clearRect(0,0,W,H);
+  if(!peaks){g.fillStyle="#4a405c";g.fillRect(0,H/2-.5,W,1);return}
+  const n=peaks[0].length;
+  chs.forEach((c,ci)=>{const p=peaks[c];g.fillStyle=cols[ci];g.globalAlpha=chs.length>1?.8:1;for(let x=0;x<W;x++){const a=Math.floor(x/W*n),b=Math.max(a+1,Math.floor((x+1)/W*n));let m=0;for(let k=a;k<b;k++)if(p[k]>m)m=p[k];const h=Math.max(.5,Math.min(1,m*1.5)*H*.46);if(chs.length>1){if(ci===0)g.fillRect(x,H/2-h,1,h);else g.fillRect(x,H/2,1,h)}else g.fillRect(x,H/2-h,1,h*2)}});
+  g.globalAlpha=1;
+}
+function drawAll(){
+  if(!S)return;
+  wave($("wave"),[0,1],HEX);
+  for(const cv of $("tracks").querySelectorAll("canvas"))wave(cv,[+cv.dataset.k],[HEX[+cv.dataset.k]]);
+  for(const b of $("tracks").querySelectorAll(".sg")){const r=rows[+b.dataset.j];b.textContent=""}
+  const W=Math.max(60,$("ruler").clientWidth),need=S.duration*64/W,step=[2,5,10,15,30,60].find(v=>v>=need)||60;let h="";
+  for(let s=0;s<=S.duration-step*.6;s+=step)h+=`<span style="left:${(s/S.duration*100).toFixed(2)}%">${fmt(s)}</span>`;
+  $("ruler").innerHTML=h;tick();
+}
+function tick(){
+  if(!S)return;const t=now(),p=(t/S.duration*100).toFixed(3)+"%";
+  $("timeline").style.setProperty("--pos",p);for(const pl of $("tracks").querySelectorAll(".plot,.lane-wave"))pl.style.setProperty("--pos",p);
+  $("clock").textContent=`${fmt(t,1)} / ${fmt(S.duration)}`;$("scrub").value=Math.round(t/S.duration*1000);
+  const act=[];rows.forEach((r,j)=>{if(t>=r.s&&t<r.e)act.push(j)});const key=act.join(",")+"|"+selected;
+  if(zoom>1&&playing){const sc=$("tscroll"),x=92+t/S.duration*($("timeline").scrollWidth-92);if(x<sc.scrollLeft+80||x>sc.scrollLeft+sc.clientWidth-80)sc.scrollLeft=x-sc.clientWidth/3}
+  if(key===lastAct)return;lastAct=key;
+  for(const b of $("tracks").querySelectorAll(".sg")){const j=+b.dataset.j;b.classList.toggle("on",act.includes(j));b.setAttribute("aria-pressed",j===selected)}
+  const list=$("results");let first=null;for(const b of list.querySelectorAll(".result")){const on=act.includes(+b.dataset.j);b.classList.toggle("on",on);if(on&&!first)first=b}
+  if(!act.length&&selected>=0){const b=list.querySelector(`.result[data-j="${selected}"]`);if(b){b.classList.add("on");first=b}}
+  if(first&&$("follow").checked){const top=first.offsetTop-list.offsetTop;if(top<list.scrollTop||top>list.scrollTop+list.clientHeight-60)list.scrollTop=top-list.clientHeight/3}
+}
+const ro=new ResizeObserver(()=>drawAll());ro.observe($("timeline"));
+
+
+function boot(){return getRes("index.json",DRIVE&&DRIVE.index).then(r=>r.json()).then(async d=>{
+  D=d;
+  const eps=d.personas.flatMap(p=>p.episodes),min=eps.reduce((a,e)=>a+e.minutes,0),ov=eps.reduce((a,e)=>a+e.overlap_min,0),ns=eps.reduce((a,e)=>a+e.n_sessions,0);
+  $("stats").innerHTML=[[eps.length,"集"],[ns.toLocaleString(),"段 session"],[(min/60).toFixed(0),"小時"],[(ov/60).toFixed(1),"小時重疊"]].map(([v,l])=>`<div><b>${esc(v)}</b><small>${l}</small></div>`).join("");
+  $("foot").textContent="資料來自 YouTube 公開 Podcast；分軌來源："+d.sep_label+"。";
+  if(d.personas.every(p=>p.episodes.every(e=>e.n_audio>=e.n_sessions)))$("onlya").closest("label").style.display="none";
+  E=Math.max(0,d.personas[0].episodes.findIndex(e=>e.n_audio));await openEp();
+})}
+if(!DRIVE)boot().catch(err=>{$("caseTitle").textContent="資料載入失敗："+err.message});
+else{
+  const gate=$("gate"),listen=$("listen"),gerr=$("gerr");gate.hidden=false;listen.hidden=true;
+  const g=document.createElement("script");g.src="https://accounts.google.com/gsi/client";g.async=true;document.head.appendChild(g);
+  g.onerror=()=>{gerr.textContent="無法載入 Google 登入元件，請檢查網路或關閉擋廣告外掛後重新整理。"};
+  $("login").onclick=()=>{
+    if(!window.google||!google.accounts){gerr.textContent="Google 登入元件還在載入，請稍候再按一次。";return}
+    if(!TC)TC=google.accounts.oauth2.initTokenClient({client_id:DRIVE.client,scope:"https://www.googleapis.com/auth/drive.readonly",
+      callback:r=>{const w=TW;TW=null;if(r.error){gerr.textContent="登入沒有完成："+r.error;w&&w.rej(new Error(r.error));return}
+        TOKEN=r.access_token;if(w)w.res();else start()},
+      error_callback:e=>{const w=TW;TW=null;gerr.textContent="登入視窗被關閉或被擋下（"+(e.type||e)+"），請允許彈出視窗後再試。";w&&w.rej(new Error(e.type))}});
+    gerr.textContent="";TC.requestAccessToken({prompt:TOKEN?"select_account":""});
+  };
+  const start=()=>{gerr.textContent="載入資料中…";boot().then(()=>{gate.hidden=true;listen.hidden=false;drawAll()}).catch(err=>{
+    gerr.textContent=err.message==="NOACCESS"?"這個 Google 帳號沒有被分享 demo 資料。請換一個受邀的帳號，或聯絡管理者。":"資料載入失敗："+err.message;
+    $("login").textContent="換一個 Google 帳號登入"})};
+}
+}
+</script>
+</body>
+</html>
